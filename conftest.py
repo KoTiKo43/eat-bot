@@ -1,13 +1,23 @@
-"""Общие фикстуры тестов: чистая база в памяти, как у бота после миграций.
+"""Общие фикстуры тестов: чистая база, как у бота после миграций.
 
 Фикстуру раньше держал каждый тест-файл у себя (test_repo.py, test_seed.py) -
 новые файлы её не видели и падали с "fixture 'session' not found".
 Теперь session живёт здесь, один раз, и доступна всем тестам.
 
+Спринт 4, US9: по умолчанию тесты идут на SQLite in-memory - быстро и без
+сервера, как раньше. Если задан TEST_DATABASE_URL, та же гонка повторяется
+на настоящем PostgreSQL (CI делает это на каждый PR, локально - если
+поднят docker compose):
+
+    TEST_DATABASE_URL=postgresql+asyncpg://eat:eat@localhost:5432/eat_test \
+        python -m pytest -q
+
 Наполнение зеркалит боевую базу: 11 таблиц из метаданных + справочники из
 data-миграции 381dc27f78d7_seed_reference_data.py. Если PO сменит состав
 диет - поправить константы здесь И в миграции.
 """
+
+import os
 
 import pytest
 
@@ -19,11 +29,21 @@ from db.models import Base, Category, Diet
 CATEGORIES = ("Завтрак", "Обед", "Ужин", "Перекус")
 DIETS = ("Вегетарианское", "Веганское", "Без глютена", "Кето")
 
+# SQLite in-memory - дефолт (никакого сервера не нужно);
+# TEST_DATABASE_URL переключает фикстуру на PostgreSQL.
+TEST_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite://")
+
 
 @pytest.fixture
 async def session():
-    """Свежая in-memory база: все таблицы + справочники, PRAGMA foreign_keys=ON."""
-    engine = make_engine("sqlite+aiosqlite://")
+    """Свежая база на каждый тест: все таблицы + справочники, FK включены.
+
+    На in-memory SQLite движок умирает вместе с фикстурой - база исчезает
+    сама. На PostgreSQL сервер общий, поэтому после теста таблицы
+    сносятся: следующий тест обязан стартовать с чистой базой. На
+    in-memory drop_all безвреден, поэтому код один для обоих диалектов.
+    """
+    engine = make_engine(TEST_URL)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     factory = make_session_factory(engine)
@@ -32,4 +52,6 @@ async def session():
         session.add_all([Diet(name=name) for name in DIETS])
         await session.commit()
         yield session
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
     await engine.dispose()
