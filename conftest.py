@@ -9,7 +9,7 @@
 на настоящем PostgreSQL (CI делает это на каждый PR, локально - если
 поднят docker compose):
 
-    TEST_DATABASE_URL=postgresql+asyncpg://eat:eat@localhost:5432/eat_test \
+    TEST_DATABASE_URL=postgresql+asyncpg://eat:eat@127.0.0.1:5432/eat_test \
         python -m pytest -q
 
 Наполнение зеркалит боевую базу: 11 таблиц из метаданных + справочники из
@@ -34,17 +34,33 @@ DIETS = ("Вегетарианское", "Веганское", "Без глют�
 TEST_URL = os.getenv("TEST_DATABASE_URL", "sqlite+aiosqlite://")
 
 
-@pytest.fixture
-async def session():
-    """Свежая база на каждый тест: все таблицы + справочники, FK включены.
+@pytest.fixture(scope="session")
+async def engine():
+    """Единственный движок (и пул соединений) на весь запуск pytest.
 
-    На in-memory SQLite движок умирает вместе с фикстурой - база исчезает
-    сама. На PostgreSQL сервер общий, поэтому после теста таблицы
-    сносятся: следующий тест обязан стартовать с чистой базой. На
-    in-memory drop_all безвреден, поэтому код один для обоих диалектов.
+    Создаётся один раз и закрывается в самом конце прогона. Соединения
+    привязаны к event loop, на котором создались, поэтому цикл тоже один
+    на прогон - см. asyncio_default_test_loop_scope в pyproject.toml.
     """
     engine = make_engine(TEST_URL)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def session(engine):
+    """Свежая база на каждый тест: все таблицы + справочники, FK включены.
+
+    Изоляция тестов - не новым движком, а пересозданием схемы: перед каждым
+    тестом таблицы сносятся и поднимаются заново, так что прогон, оборвавшийся
+    посреди теста, не оставит мусор следующему. На in-memory SQLite база
+    живёт в единственном соединении пула и умирает вместе с движком в конце
+    прогона; на PostgreSQL тестовая база общая, и её чистит drop_all.
+    """
     async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     factory = make_session_factory(engine)
     async with factory() as session:
@@ -54,4 +70,3 @@ async def session():
         yield session
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
-    await engine.dispose()
