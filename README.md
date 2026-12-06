@@ -117,6 +117,24 @@ python -m pytest -q
 `localhost`: так исключается IPv6-петля `::1`, с которой порт-прокси
 Docker на Windows иногда сбоит.
 
+Порт 5432 занят другим PostgreSQL — например, нативным (служба Windows
+`postgresql-x64-17` слушает тот же порт, и соединения достаются ему, а не
+контейнеру). Симптом — тесты падают на подключении с
+`connection was closed in the middle of operation`. Решение — другой
+хост-порт для compose: `POSTGRES_PORT` в `.env` (docker compose сам читает
+этот файл), оба URL указывают на тот же порт:
+
+~~~dotenv
+POSTGRES_PORT=5433
+DATABASE_URL=postgresql+asyncpg://eat:eat@localhost:5433/eat
+~~~
+
+~~~bash
+docker compose up -d     # пересоздать контейнер с новым портом
+TEST_DATABASE_URL=postgresql+asyncpg://eat:eat@127.0.0.1:5433/eat_test \
+  python -m pytest -q
+~~~
+
 ## Структура проекта
 
 ~~~text
