@@ -34,8 +34,14 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Чистим справочники.
 
-    RESTRICT из recipe_categories/recipe_diets не даст удалить значения,
-    которые уже используются рецептами, — это защита схемы, а не баг.
+    Спринт 4: сначала сносим связи рецептов со справочниками. На SQLite
+    DELETE FROM diets молча проходил - FK там не проверялись (PRAGMA
+    включена только в движке бота, alembic поднимает свой). На PostgreSQL
+    FK включены всегда, и RESTRICT честно блокировал удаление диет, на
+    которые смотрят recipe_diets. Связи M2M - данные витрины: после
+    downgrade base их всё равно пересоздаёт сид, поэтому их можно убрать.
     """
+    op.execute("DELETE FROM recipe_diets")
+    op.execute("DELETE FROM recipe_categories")
     op.execute("DELETE FROM diets")
     op.execute("DELETE FROM categories")

@@ -1,0 +1,37 @@
+# Спринт 4 (US10): локальный PostgreSQL для всей команды - одной командой.
+#
+#   docker compose up -d     # поднять базу
+#   docker compose down      # остановить (данные останутся в volume)
+#   docker compose down -v   # остановить и стереть данные
+#
+# Параметры совпадают с .env.example (DATABASE_URL). Поменять пароль -
+# поменять в обоих файлах и сделать docker compose down -v: volume
+# инициализируется паролем при первом запуске и старый не забывает.
+#
+# Хост-порт по умолчанию 5432. Если он занят - например, нативным
+# PostgreSQL (служба Windows postgresql-x64-17 слушает тот же порт и
+# забирает соединения себе) - задай другой в .env: POSTGRES_PORT=5433.
+# Compose сам читает .env из папки проекта; порт в DATABASE_URL (.env)
+# и в TEST_DATABASE_URL должен быть тем же.
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: eat-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: eat
+      POSTGRES_PASSWORD: eat
+      POSTGRES_DB: eat
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - eat-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eat -d eat"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  eat-db-data:
